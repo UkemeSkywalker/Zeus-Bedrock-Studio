@@ -28,10 +28,29 @@ If your profile uses SSO, run `aws sso login --profile <name>` first. Check your
 
 ## Where things are stored
 
-Chats are saved in `data/chats.json` and generated images in `data/images/`. Delete the `data` folder to clear history.
+- **Locally** (`CHATS_TABLE` / `IMAGES_BUCKET` unset): chats in `data/chats.json`, images in `data/images/`. Delete the `data` folder to clear history.
+- **On AWS** (both set): chats in DynamoDB, images in a private S3 bucket. Images are served through short-lived signed S3 links.
+
+## Deploying to AWS Amplify
+
+Resources in us-west-2 (account 831981619011):
+
+| Resource | Name |
+|---|---|
+| DynamoDB table (keys `pk`, `sk`, on-demand) | `zeus-bedrock-studio-chats` |
+| S3 bucket (private) | `zeus-bedrock-studio-images-831981619011` |
+| IAM compute role (Kimi K3, the table, the bucket's `images/*`) | `zeus-bedrock-studio-compute` |
+
+Amplify app settings:
+
+- Compute role: `zeus-bedrock-studio-compute`
+- Environment variables: `CHATS_TABLE`, `IMAGES_BUCKET`, `HIGGSFIELD_API_KEY`. Don't set `AWS_PROFILE`; the app uses the compute role.
+- Build settings come from `amplify.yml`, which copies those variables into `.env.production` for the server at runtime.
+
+Limits on Amplify: chat replies arrive all at once (Amplify doesn't support streaming), and responses can't exceed 5.72 MB.
 
 ## Security
 
-- Next.js 16.4.6 (latest, includes the November 2026 security fixes). `npm audit`: 0 vulnerabilities.
+- Next.js 15.5.29 (the backport line Amplify supports, released November 2026). PostCSS is pinned to 8.5.34 through `overrides`. `npm audit`: 0 vulnerabilities.
 - `next/image` and the image optimizer are not used; images are served by a small route that only accepts UUIDs.
 - Run it locally only. There is no login, so don't expose it to the internet as-is.
