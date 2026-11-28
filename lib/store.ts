@@ -43,6 +43,8 @@ interface Backend {
   createChat(): Promise<Chat>;
   deleteChat(id: string): Promise<void>;
   addMessage(chatId: string, msg: Omit<Message, "id" | "createdAt">): Promise<Message>;
+  /** Replaces a stored message (same id and createdAt) with a new version. */
+  replaceMessage(chatId: string, msg: Message): Promise<void>;
   saveImage(base64: string): Promise<string>;
   readImage(id: string): Promise<{ bytes: Uint8Array; contentType: string } | null>;
   /** A short-lived direct link to the image, when the backend has one (S3). */
@@ -123,6 +125,17 @@ function fileBackend(): Backend {
         chat.updatedAt = full.createdAt;
         await writeStore(store);
         return full;
+      });
+    },
+    replaceMessage(chatId, msg) {
+      return withLock(async () => {
+        const store = await readStore();
+        const chat = store[chatId];
+        const i = chat?.messages.findIndex((m) => m.id === msg.id) ?? -1;
+        if (!chat || i < 0) throw new Error("Message not found");
+        chat.messages[i] = msg;
+        chat.updatedAt = Date.now();
+        await writeStore(store);
       });
     },
     async saveImage(base64) {
@@ -258,6 +271,16 @@ function cloudBackend(table: string, bucket: string): Backend {
       return full;
     },
 
+    async replaceMessage(chatId, msg) {
+      await db.send(
+        new PutCommand({
+          TableName: table,
+          Item: { pk: chatId, sk: msgKey(msg), ...msg },
+          ConditionExpression: "attribute_exists(pk)",
+        }),
+      );
+    },
+
     async saveImage(base64) {
       const id = newId();
       const bytes = Buffer.from(base64, "base64");
@@ -292,6 +315,7 @@ export const getChat = (id: string) => backend.getChat(id);
 export const createChat = () => backend.createChat();
 export const deleteChat = (id: string) => backend.deleteChat(id);
 export const addMessage = (chatId: string, msg: Omit<Message, "id" | "createdAt">) => backend.addMessage(chatId, msg);
+export const replaceMessage = (chatId: string, msg: Message) => backend.replaceMessage(chatId, msg);
 export const saveImage = (base64: string) => backend.saveImage(base64);
 export const readImage = (id: string) => backend.readImage(id);
 export const imageUrl = backend.imageUrl ? (id: string) => backend.imageUrl!(id) : undefined;

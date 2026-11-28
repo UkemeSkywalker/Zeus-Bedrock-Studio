@@ -7,6 +7,8 @@ export interface Message {
   content: string; // text, or the image prompt for image messages
   imageId?: string; // set on assistant image messages
   error?: boolean;
+  pending?: boolean; // image still being generated
+  jobId?: string; // Higgsfield request id while pending
   createdAt: number;
 }
 
