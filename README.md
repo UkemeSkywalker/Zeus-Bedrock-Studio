@@ -1,4 +1,4 @@
-# Bedrock Studio
+# Zeus
 
 A Next.js chat app on Amazon Bedrock with chat (Kimi K3), image generation (Higgsfield Soul V2) and saved chat history.
 
