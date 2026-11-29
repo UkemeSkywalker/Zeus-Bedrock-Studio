@@ -228,7 +228,7 @@ export default function ChatApp() {
         <aside className="sidebar">
           <div className="brand">
             <span className="orb sm" />
-            <span>Bedrock Studio</span>
+            <span>Zeus</span>
           </div>
 
           <button className="new-chat" onClick={newChat} type="button">
