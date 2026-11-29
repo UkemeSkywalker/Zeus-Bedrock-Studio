@@ -1,18 +1,24 @@
-import { promises as fs } from "fs";
-import path from "path";
-import { IMAGE_DIR, isValidId } from "@/lib/store";
+import { imageUrl, isValidId, readImage } from "@/lib/store";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!isValidId(id)) return new Response("Bad id", { status: 400 });
-  try {
-    const file = await fs.readFile(path.join(IMAGE_DIR, `${id}.png`));
-    return new Response(new Uint8Array(file), {
-      headers: { "Content-Type": file[0] === 0xff && file[1] === 0xd8 ? "image/jpeg" : "image/png", "Cache-Control": "private, max-age=31536000, immutable" },
+
+  // In the cloud, send the browser straight to S3 with a short-lived signed link.
+  // Generated images can be several MB, larger than Amplify allows in a response.
+  if (imageUrl) {
+    return new Response(null, {
+      status: 302,
+      headers: { Location: await imageUrl(id), "Cache-Control": "private, max-age=300" },
     });
-  } catch {
-    return new Response("Not found", { status: 404 });
   }
+
+  const image = await readImage(id);
+  if (!image) return new Response("Not found", { status: 404 });
+  return new Response(new Uint8Array(image.bytes), {
+    headers: { "Content-Type": image.contentType, "Cache-Control": "private, max-age=31536000, immutable" },
+  });
 }

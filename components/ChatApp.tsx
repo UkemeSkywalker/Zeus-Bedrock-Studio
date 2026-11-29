@@ -15,6 +15,9 @@ const tempMsg = (m: Omit<Message, "id" | "createdAt">): Message => ({
   createdAt: Date.now(),
 });
 
+const POLL_MS = 3000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 export default function ChatApp() {
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [chatId, setChatId] = useState<string | null>(null);
@@ -40,6 +43,32 @@ export default function ChatApp() {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages]);
 
+  // Images take about a minute. The server only starts the job, so ask it every few
+  // seconds until the message is no longer pending.
+  const polling = useRef(new Set<string>());
+  const pollImage = useCallback(async (cid: string, mid: string) => {
+    if (polling.current.has(mid)) return;
+    polling.current.add(mid);
+    try {
+      for (let tries = 0; tries < 300; tries++) {
+        await sleep(POLL_MS);
+        let msg: Message;
+        try {
+          const res = await fetch(`/api/image?chatId=${cid}&messageId=${mid}`, { cache: "no-store" });
+          if (res.status === 404) return;
+          if (!res.ok) continue;
+          msg = await res.json();
+        } catch {
+          continue; // network blip: try again
+        }
+        setMessages((m) => m.map((x) => (x.id === mid ? msg : x)));
+        if (!msg.pending) return;
+      }
+    } finally {
+      polling.current.delete(mid);
+    }
+  }, []);
+
   const openChat = async (id: string) => {
     if (busy) return;
     setSidebarOpen(false);
@@ -48,6 +77,7 @@ export default function ChatApp() {
     const chat: Chat = await res.json();
     setChatId(chat.id);
     setMessages(chat.messages);
+    for (const m of chat.messages) if (m.pending) pollImage(chat.id, m.id);
   };
 
   const newChat = () => {
@@ -100,6 +130,7 @@ export default function ChatApp() {
           ? await res.json()
           : { ...pending, content: `Request failed (${res.status}): ${await res.text()}`, error: true };
         setMessages((m) => m.map((x) => (x.id === pending.id ? msg : x)));
+        if (msg.pending) await pollImage(id, msg.id);
       } else {
         const pending = tempMsg({ role: "assistant", kind: "text", content: "" });
         setMessages((m) => [...m, tempMsg({ role: "user", kind: "text", content: text }), pending]);
@@ -301,7 +332,7 @@ function MessageView({ m }: { m: Message }) {
     );
   }
 
-  const pending = !m.content && !m.imageId;
+  const pending = m.pending || (!m.content && !m.imageId);
   return (
     <div className="row bot">
       <span className="orb xs avatar" />
